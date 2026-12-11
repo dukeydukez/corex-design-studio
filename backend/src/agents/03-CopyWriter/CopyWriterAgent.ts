@@ -4,6 +4,7 @@
  */
 
 import { Agent, AgentConfig, AgentInput, AgentOutput } from '../base/Agent';
+import { resolveAgentContext } from '../base/agentContext';
 
 const COPY_WRITER_CONFIG: AgentConfig = {
   name: 'Copy Writer',
@@ -32,15 +33,21 @@ export class CopyWriterAgent extends Agent {
 
     try {
       const {
+        brief,
         messagingAngles,
         targetAudience,
         brandVoice,
         format,
         productBenefit,
-      } = input.data;
+      } = resolveAgentContext(input.data);
+      if (!brief && messagingAngles.length === 0) {
+        throw new Error('A design brief or messaging angles are required to write copy');
+      }
 
       const userPrompt = `
-Messaging Angles: ${JSON.stringify(messagingAngles)}
+Design Brief: ${brief || 'See messaging angles'}
+
+Messaging Angles: ${messagingAngles.length ? JSON.stringify(messagingAngles) : 'None yet, derive them from the brief'}
 
 Target Audience: ${JSON.stringify(targetAudience)}
 
@@ -81,11 +88,11 @@ Generate 3 variations of copy with multiple options for A/B testing. Return JSON
       const response = await this.callClaude([
         {
           role: 'user',
-          content: userPrompt,
+          content: this.withUserInstructions(userPrompt, input.data),
         },
       ]);
 
-      const responseContent = response.content[0];
+      const responseContent = this.firstText(response);
       if (responseContent.type !== 'text') {
         throw new Error('Unexpected response type from Claude');
       }

@@ -5,6 +5,7 @@
  */
 
 import { Agent, AgentConfig, AgentInput, AgentOutput } from '../base/Agent';
+import { resolveAgentContext } from '../base/agentContext';
 
 const CREATIVE_DIRECTOR_CONFIG: AgentConfig = {
   name: 'Creative Director',
@@ -34,7 +35,10 @@ export class CreativeDirectorAgent extends Agent {
     this.log('info', 'Starting creative direction analysis', { designId: input.designId });
 
     try {
-      const { brief, projectContext, targetAudience, brandGuide } = input.data;
+      const { brief, projectContext, targetAudience, brandGuide } = resolveAgentContext(input.data);
+      if (!brief) {
+        throw new Error('A design brief is required for creative direction');
+      }
 
       // Build the prompt for Claude
       const userPrompt = `
@@ -74,14 +78,14 @@ Respond in JSON format with these exact keys:
       const response = await this.callClaude([
         {
           role: 'user',
-          content: userPrompt,
+          content: this.withUserInstructions(userPrompt, input.data),
         },
       ]);
 
       const durationMs = Date.now() - startTime;
 
       // Extract the response
-      const responseContent = response.content[0];
+      const responseContent = this.firstText(response);
       if (responseContent.type !== 'text') {
         throw new Error('Unexpected response type from Claude');
       }

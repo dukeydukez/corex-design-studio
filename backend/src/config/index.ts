@@ -7,6 +7,12 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+// Positive number from env, or the fallback when unset or malformed
+const envNumber = (key: string, fallback: number): number => {
+  const value = Number(process.env[key]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+};
+
 export const config = {
   // Server configuration
   server: {
@@ -44,7 +50,16 @@ export const config = {
   ai: {
     anthropic: {
       apiKey: process.env.ANTHROPIC_API_KEY || '',
-      model: process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-20241022',
+      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+      // The SDK refuses non-streaming requests above ~21,333 max_tokens;
+      // going higher needs streaming, so cap it here
+      maxTokens: Math.min(envNumber('ANTHROPIC_MAX_TOKENS', 16000), 21000),
+      // USD per 1M tokens, used for cost tracking. Confirm against current
+      // Anthropic pricing for the model above and override via env.
+      pricing: {
+        inputPerMillion: envNumber('ANTHROPIC_INPUT_COST_PER_M', 2),
+        outputPerMillion: envNumber('ANTHROPIC_OUTPUT_COST_PER_M', 10),
+      },
     },
     openai: {
       apiKey: process.env.OPENAI_API_KEY || '',

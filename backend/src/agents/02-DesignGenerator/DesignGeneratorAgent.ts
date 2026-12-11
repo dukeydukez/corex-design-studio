@@ -4,6 +4,7 @@
  */
 
 import { Agent, AgentConfig, AgentInput, AgentOutput } from '../base/Agent';
+import { resolveAgentContext } from '../base/agentContext';
 
 const DESIGN_GENERATOR_CONFIG: AgentConfig = {
   name: 'Design Generator',
@@ -37,15 +38,21 @@ export class DesignGeneratorAgent extends Agent {
 
     try {
       const {
+        brief,
         creativeDirection,
         format,
         brandKit,
         contentType,
         keyMessages,
-      } = input.data;
+      } = resolveAgentContext(input.data);
+      if (!brief && !creativeDirection) {
+        throw new Error('A design brief or creative direction is required to generate a design');
+      }
 
       const userPrompt = `
-Creative Direction: ${JSON.stringify(creativeDirection)}
+Design Brief: ${brief || 'See creative direction'}
+
+Creative Direction: ${creativeDirection ? JSON.stringify(creativeDirection) : 'None yet, derive it from the brief'}
 
 Design Format: ${format}
 
@@ -77,11 +84,11 @@ Generate a complete design layout with Konva.js canvas structure. Return JSON wi
       const response = await this.callClaude([
         {
           role: 'user',
-          content: userPrompt,
+          content: this.withUserInstructions(userPrompt, input.data),
         },
       ]);
 
-      const responseContent = response.content[0];
+      const responseContent = this.firstText(response);
       if (responseContent.type !== 'text') {
         throw new Error('Unexpected response type from Claude');
       }

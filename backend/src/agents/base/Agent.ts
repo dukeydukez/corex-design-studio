@@ -6,6 +6,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import prisma from '../../utils/db';
 import logger from '../../utils/logger';
+import { config as appConfig } from '../../config';
+import { buildUserInstructions } from './agentContext';
+
+// Rejected with a 400 by Claude Sonnet 5.5 and later models
+const SAMPLING_PARAMS = new Set(['temperature', 'top_p', 'top_k']);
 
 export interface AgentConfig {
   name: string;
@@ -34,8 +39,16 @@ export abstract class Agent {
   constructor(config: AgentConfig) {
     this.config = config;
     this.client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
+      apiKey: appConfig.ai.anthropic.apiKey,
     });
+  }
+
+  /**
+   * Append the user's free-text prompt (if any) to an agent's prompt
+   */
+  protected withUserInstructions(prompt: string, data: Record<string, unknown>): string {
+    const userPrompt = typeof data.userPrompt === 'string' ? data.userPrompt : undefined;
+    return `${prompt}${buildUserInstructions(userPrompt)}`;
   }
 
   /**
@@ -50,15 +63,21 @@ export abstract class Agent {
    */
   protected async callClaude(
     messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-    options?: Record<string, any>
+    options?: Record<string, unknown>
   ) {
     try {
+      // Sampling params return a 400 on Claude Sonnet 5.5, so they are dropped.
+      // Remaining options go first so they never replace the model, token cap,
+      // system prompt or messages
+      const safeOptions = Object.fromEntries(
+        Object.entries(options ?? {}).filter(([key]) => !SAMPLING_PARAMS.has(key))
+      );
       const response = await this.client.messages.create({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 4096,
+        ...safeOptions,
+        model: appConfig.ai.anthropic.model,
+        max_tokens: appConfig.ai.anthropic.maxTokens,
         system: this.config.systemPrompt,
         messages,
-        ...options,
       });
 
       return response;
@@ -66,6 +85,29 @@ export abstract class Agent {
       logger.error(`Agent ${this.config.name} API call failed`, { error });
       throw error;
     }
+  }
+
+  /**
+   * Return the reply's text block.
+   * Thinking is on by default on current models, so the first block can be an
+   * empty thinking block: find the text by type, never by position.
+   */
+  protected firstText(response: Anthropic.Message): Anthropic.TextBlock {
+    if (response.stop_reason === 'refusal') {
+      throw new Error(`Claude declined this request (${this.config.name})`);
+    }
+    if (response.stop_reason === 'max_tokens') {
+      throw new Error(
+        `Claude's reply hit the token cap before finishing (${this.config.name}); raise ANTHROPIC_MAX_TOKENS`
+      );
+    }
+    const block = response.content.find(
+      (b): b is Anthropic.TextBlock => b.type === 'text'
+    );
+    if (!block) {
+      throw new Error(`Claude returned no text (${this.config.name})`);
+    }
+    return block;
   }
 
   /**
@@ -80,9 +122,9 @@ export abstract class Agent {
     durationMs: number
   ) {
     try {
-      // Calculate cost (rough estimate: $3 per 1M input tokens, $15 per 1M output tokens)
-      const inputCost = (inputTokens / 1000000) * 3;
-      const outputCost = (outputTokens / 1000000) * 15;
+      const { inputPerMillion, outputPerMillion } = appConfig.ai.anthropic.pricing;
+      const inputCost = (inputTokens / 1000000) * inputPerMillion;
+      const outputCost = (outputTokens / 1000000) * outputPerMillion;
       const totalCost = inputCost + outputCost;
 
       await prisma.agentExecution.create({

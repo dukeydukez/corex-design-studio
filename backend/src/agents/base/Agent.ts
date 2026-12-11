@@ -9,6 +9,9 @@ import logger from '../../utils/logger';
 import { config as appConfig } from '../../config';
 import { buildUserInstructions } from './agentContext';
 
+// Rejected with a 400 by Claude Sonnet 5.5 and later models
+const SAMPLING_PARAMS = new Set(['temperature', 'top_p', 'top_k']);
+
 export interface AgentConfig {
   name: string;
   type: string;
@@ -63,10 +66,14 @@ export abstract class Agent {
     options?: Record<string, unknown>
   ) {
     try {
-      // Options go first so callers can tune sampling but never replace the
-      // model, token cap, system prompt or messages
+      // Sampling params return a 400 on Claude Sonnet 5.5, so they are dropped.
+      // Remaining options go first so they never replace the model, token cap,
+      // system prompt or messages
+      const safeOptions = Object.fromEntries(
+        Object.entries(options ?? {}).filter(([key]) => !SAMPLING_PARAMS.has(key))
+      );
       const response = await this.client.messages.create({
-        ...options,
+        ...safeOptions,
         model: appConfig.ai.anthropic.model,
         max_tokens: appConfig.ai.anthropic.maxTokens,
         system: this.config.systemPrompt,
@@ -78,6 +85,29 @@ export abstract class Agent {
       logger.error(`Agent ${this.config.name} API call failed`, { error });
       throw error;
     }
+  }
+
+  /**
+   * Return the reply's text block.
+   * Thinking is on by default on current models, so the first block can be an
+   * empty thinking block: find the text by type, never by position.
+   */
+  protected firstText(response: Anthropic.Message): Anthropic.TextBlock {
+    if (response.stop_reason === 'refusal') {
+      throw new Error(`Claude declined this request (${this.config.name})`);
+    }
+    if (response.stop_reason === 'max_tokens') {
+      throw new Error(
+        `Claude's reply hit the token cap before finishing (${this.config.name}); raise ANTHROPIC_MAX_TOKENS`
+      );
+    }
+    const block = response.content.find(
+      (b): b is Anthropic.TextBlock => b.type === 'text'
+    );
+    if (!block) {
+      throw new Error(`Claude returned no text (${this.config.name})`);
+    }
+    return block;
   }
 
   /**

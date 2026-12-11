@@ -51,12 +51,14 @@ export const config = {
     anthropic: {
       apiKey: process.env.ANTHROPIC_API_KEY || '',
       model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-      maxTokens: envNumber('ANTHROPIC_MAX_TOKENS', 4096),
+      // The SDK refuses non-streaming requests above ~21,333 max_tokens;
+      // going higher needs streaming, so cap it here
+      maxTokens: Math.min(envNumber('ANTHROPIC_MAX_TOKENS', 16000), 21000),
       // USD per 1M tokens, used for cost tracking. Confirm against current
       // Anthropic pricing for the model above and override via env.
       pricing: {
-        inputPerMillion: envNumber('ANTHROPIC_INPUT_COST_PER_M', 3),
-        outputPerMillion: envNumber('ANTHROPIC_OUTPUT_COST_PER_M', 15),
+        inputPerMillion: envNumber('ANTHROPIC_INPUT_COST_PER_M', 2),
+        outputPerMillion: envNumber('ANTHROPIC_OUTPUT_COST_PER_M', 10),
       },
     },
     openai: {

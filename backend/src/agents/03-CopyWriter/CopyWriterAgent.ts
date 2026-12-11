@@ -92,7 +92,7 @@ Generate 3 variations of copy with multiple options for A/B testing. Return JSON
         },
       ]);
 
-      const responseContent = response.content[0];
+      const responseContent = this.firstText(response);
       if (responseContent.type !== 'text') {
         throw new Error('Unexpected response type from Claude');
       }

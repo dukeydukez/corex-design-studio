@@ -71,7 +71,7 @@ Provide video adaptation in JSON format:
 
       const response = await this.callClaude([{ role: 'user', content: this.withUserInstructions(userPrompt, input.data) }]);
 
-      const responseContent = response.content[0];
+      const responseContent = this.firstText(response);
       if (responseContent.type !== 'text') {
         throw new Error('Unexpected response type from Claude');
       }

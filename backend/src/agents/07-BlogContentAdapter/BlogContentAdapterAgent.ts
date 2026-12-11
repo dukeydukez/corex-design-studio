@@ -69,7 +69,7 @@ Provide blog adaptation in JSON format:
   "distributionStrategy": ["Distribution channel recommendations"]
 }`;
 
-      const response = await this.callClaude([{ role: 'user', content: userPrompt }]);
+      const response = await this.callClaude([{ role: 'user', content: this.withUserInstructions(userPrompt, input.data) }]);
 
       const responseContent = response.content[0];
       if (responseContent.type !== 'text') {

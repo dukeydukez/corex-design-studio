@@ -56,7 +56,7 @@ Provide recommendations in the following JSON format:
   "compositionalPrinciples": ["Key compositional principles to apply"]
 }`;
 
-      const response = await this.callClaude([{ role: 'user', content: userPrompt }]);
+      const response = await this.callClaude([{ role: 'user', content: this.withUserInstructions(userPrompt, input.data) }]);
 
       const responseContent = response.content[0];
       if (responseContent.type !== 'text') {

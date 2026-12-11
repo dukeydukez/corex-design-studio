@@ -64,7 +64,7 @@ Provide A/B testing variations in JSON format:
   "successCriteria": "What constitutes a successful test"
 }`;
 
-      const response = await this.callClaude([{ role: 'user', content: userPrompt }]);
+      const response = await this.callClaude([{ role: 'user', content: this.withUserInstructions(userPrompt, input.data) }]);
 
       const responseContent = response.content[0];
       if (responseContent.type !== 'text') {

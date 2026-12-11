@@ -6,6 +6,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import prisma from '../../utils/db';
 import logger from '../../utils/logger';
+import { config as appConfig } from '../../config';
+import { buildUserInstructions } from './agentContext';
 
 export interface AgentConfig {
   name: string;
@@ -34,8 +36,16 @@ export abstract class Agent {
   constructor(config: AgentConfig) {
     this.config = config;
     this.client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
+      apiKey: appConfig.ai.anthropic.apiKey,
     });
+  }
+
+  /**
+   * Append the user's free-text prompt (if any) to an agent's prompt
+   */
+  protected withUserInstructions(prompt: string, data: Record<string, unknown>): string {
+    const userPrompt = typeof data.userPrompt === 'string' ? data.userPrompt : undefined;
+    return `${prompt}${buildUserInstructions(userPrompt)}`;
   }
 
   /**
@@ -50,15 +60,17 @@ export abstract class Agent {
    */
   protected async callClaude(
     messages: Array<{ role: 'user' | 'assistant'; content: string }>,
-    options?: Record<string, any>
+    options?: Record<string, unknown>
   ) {
     try {
+      // Options go first so callers can tune sampling but never replace the
+      // model, token cap, system prompt or messages
       const response = await this.client.messages.create({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 4096,
+        ...options,
+        model: appConfig.ai.anthropic.model,
+        max_tokens: appConfig.ai.anthropic.maxTokens,
         system: this.config.systemPrompt,
         messages,
-        ...options,
       });
 
       return response;
@@ -80,9 +92,9 @@ export abstract class Agent {
     durationMs: number
   ) {
     try {
-      // Calculate cost (rough estimate: $3 per 1M input tokens, $15 per 1M output tokens)
-      const inputCost = (inputTokens / 1000000) * 3;
-      const outputCost = (outputTokens / 1000000) * 15;
+      const { inputPerMillion, outputPerMillion } = appConfig.ai.anthropic.pricing;
+      const inputCost = (inputTokens / 1000000) * inputPerMillion;
+      const outputCost = (outputTokens / 1000000) * outputPerMillion;
       const totalCost = inputCost + outputCost;
 
       await prisma.agentExecution.create({
